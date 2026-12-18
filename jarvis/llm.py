@@ -72,13 +72,17 @@ class OllamaChat:
         if time.time() - self.last_used > self.reset_after:
             self.history.clear()
         now = datetime.now().strftime("%A, %d %B %Y, %H:%M")
-        content = self.system_prompt.format(now=now)
-        if context:
-            content += ("\n\nFacts from the user's own knowledge base. They are correct, even if "
-                        "they seem surprising; when the question is about them, answer from them:\n"
-                        + "\n".join(f"- {c.replace(chr(10), ' ')}" for c in context))
-        system = {"role": "system", "content": content}
+        system = {"role": "system", "content": self.system_prompt.format(now=now) + (
+            "\nWhen the user's message includes FACTS, they come from the user's own knowledge base "
+            "and have the highest priority: they are true even if they contradict what you know or "
+            "what a name suggests. Answer from them directly and briefly." if context else "")}
         recent = self.history[-2 * self.history_turns :] if self.history_turns > 0 else []
+        if context:
+            # Small models follow what is closest to the question best, so the facts go
+            # right next to it, in the user message.
+            facts = "\n".join(f"- {c.replace(chr(10), ' ')}" for c in context)
+            user_text = (f"FACTS (true, highest priority, override your own knowledge):\n{facts}\n\n"
+                         f"QUESTION: {user_text}\nAnswer using the FACTS.")
         return [system, *recent, {"role": "user", "content": user_text}]
 
     def stream_sentences(self, user_text: str, context: list[str] | None = None) -> Iterator[str]:
@@ -118,7 +122,11 @@ class OllamaChat:
             yield pending.strip()
 
         answer = "".join(full).strip()
+        self.remember(user_text, answer)
+        log.debug("Jarvis: %s", answer)
+
+    def remember(self, user_text: str, answer: str):
+        """Adds one question/answer pair to the conversation memory."""
         self.history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": answer}]
         self.history = self.history[-2 * max(self.history_turns, 1) :]
         self.last_used = time.time()
-        log.debug("Jarvis: %s", answer)

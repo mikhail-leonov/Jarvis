@@ -175,11 +175,11 @@ class KnowledgeBase:
                         # Q/A entry: matched ONLY against its question(s); only the
                         # question + answer is given to the LLM.
                         facts.append({"text": f"Q: {questions[0]}\nA: {answer}", "file": p.name,
-                                      "embed": questions,
+                                      "answer": answer, "embed": questions,
                                       "questions": [set(tokenize(q)) for q in questions],
                                       "tokens": Counter(tokenize(" ".join(questions)))})
                     else:
-                        facts.append({"text": text, "file": p.name, "embed": [text], "questions": None,
+                        facts.append({"text": text, "file": p.name, "answer": None, "embed": [text], "questions": None,
                                       "tokens": Counter(tokenize(text))})
             self.facts = facts
             self.by_key = {_key(t): i for i, f in enumerate(facts) for t in f["embed"]}
@@ -235,6 +235,7 @@ class KnowledgeBase:
                             continue
                         best[i] = max(best.get(i, 0.0), sim)
                     results = [{"text": self.facts[i]["text"], "file": self.facts[i]["file"],
+                                "answer": self.facts[i]["answer"],
                                 "score": round(sim, 3), "matched": sorted(q & self.facts[i]["tokens"].keys()),
                                 "mode": "vector"} for i, sim in best.items()]
                     results.sort(key=lambda r: -r["score"])
@@ -251,7 +252,8 @@ class KnowledgeBase:
                 dl = sum(tf.values())
                 score = sum(self.idf.get(t, 0) * tf[t] * (k1 + 1) /
                             (tf[t] + k1 * (1 - b + b * dl / self.avg_len)) for t in matched)
-                results.append({"text": f["text"], "file": f["file"], "score": round(score, 2),
+                results.append({"text": f["text"], "file": f["file"], "answer": f["answer"],
+                                "score": round(score, 2),
                                 "matched": sorted(matched), "mode": "keyword"})
         results.sort(key=lambda r: -r["score"])
         return results[:top_k]

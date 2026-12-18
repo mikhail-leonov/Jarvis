@@ -110,6 +110,9 @@ fact_similarity = 0.45
 # After the vector match, also require the key words (see min_overlap / qa_overlap), so a
 # Q/A entry is used only for its own question. Set false for pure vector matching.
 keyword_check = true
+# When a Q/A entry matches, speak its A: line directly (highest priority, no LLM).
+# false = give it to the LLM as a top-priority fact instead.
+direct_answer = true
 # Web page to view, test and add facts: http://<pi-ip>:8766  (also /search?q=... as JSON)
 server = true
 host = "0.0.0.0"

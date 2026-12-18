@@ -154,6 +154,19 @@ class Jarvis:
                          seconds=time.time() - t0, scores=[h["score"] for h in hits])
             else:
                 bus.emit("rag", f"nothing found ({self.kb.mode} search)", seconds=time.time() - t0)
+            # A matching Q/A entry has the highest priority: answer with it directly,
+            # word for word, without asking the LLM (which might "know better").
+            qa = next((h for h in hits if h.get("answer")), None)
+            if qa and self.rag_cfg.get("direct_answer", True):
+                answer = qa["answer"]
+                self._state("speaking")
+                self.speech.say(answer)
+                bus.emit("response", answer, seconds=time.time() - t0, first=time.time() - t0,
+                         model="knowledge base")
+                self.llm.remember(text, answer)
+                self.speech.wait()
+                self.mic.unmute()
+                return
         first = None
         parts = []
         try:
