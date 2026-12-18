@@ -1,0 +1,20 @@
+[Unit]
+Description=Jarvis offline voice assistant
+# Runs as a *user* service (with linger enabled) so it can use the user's audio
+# devices. Works on Raspberry Pi OS Lite (ALSA) and Desktop (PipeWire).
+After=default.target pipewire.service wireplumber.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=__PROJECT_DIR__
+# Give audio devices a moment to appear at boot
+ExecStartPre=/bin/sleep 5
+ExecStart=__PROJECT_DIR__/run.sh --service
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

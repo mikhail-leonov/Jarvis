@@ -1,0 +1,6 @@
+numpy>=1.26
+sounddevice>=0.4.6
+requests>=2.31
+vosk>=0.3.45
+faster-whisper>=1.0.3
+piper-tts>=1.2.0

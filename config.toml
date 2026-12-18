@@ -1,0 +1,90 @@
+# Jarvis voice assistant configuration
+# Paths are relative to the project folder unless absolute.
+
+[audio]
+# Microphone: leave empty for the system default, or use a device index / name
+# fragment from:  .venv/bin/python scripts/list_devices.py
+input_device = ""
+# Speaker for `aplay`: empty = default. Example: "plughw:CARD=Headphones,DEV=0"
+output_device = ""
+# Native mic sample rate. 0 = auto (device default). Audio is resampled to 16 kHz internally.
+input_rate = 0
+# Software microphone gain (1.0 = unchanged). Raise for quiet USB/webcam mics.
+mic_gain = 1.0
+
+[wakeword]
+phrase = "listen jarvis"
+# Small Vosk model used only for spotting the wake phrase (fully offline)
+vosk_model = "models/vosk-model-small-en-us-0.15"
+# Play a short beep when the wake phrase is heard
+beep = true
+
+[recorder]
+# Seconds to wait for you to start talking after the wake phrase
+start_timeout = 5.0
+# Silence (seconds) that ends the command
+end_silence = 1.0
+# Hard limit for one command
+max_seconds = 15.0
+# Speech is detected when the level is this many times above the background noise
+energy_ratio = 3.0
+# Absolute minimum RMS level counted as speech (int16 scale)
+min_energy = 300
+
+[stt]
+# "whisper" (faster-whisper, more accurate) or "vosk" (lighter, faster)
+engine = "whisper"
+# tiny.en / base.en / small.en  (base.en is a good balance on a Pi 5)
+whisper_model = "tiny.en"
+whisper_compute_type = "int8"
+whisper_threads = 4
+language = "en"
+# Only used when engine = "vosk"
+vosk_model = "models/vosk-model-small-en-us-0.15"
+
+[llm]
+# Ollama server running locally
+url = "http://127.0.0.1:11434"
+# Pi 5 8GB: "qwen2.5:1.5b" or "llama3.2:3b"   |   Pi 4/5 4GB: "qwen2.5:0.5b" or "llama3.2:1b"
+model = "qwen2.5:0.5b"
+temperature = 0.6
+# How many previous question/answer pairs Jarvis remembers
+history_turns = 6
+# Forget the conversation after this many seconds of silence
+history_reset_seconds = 300
+# Keep the model loaded in RAM between questions
+keep_alive = "60m"
+system_prompt = """You are Jarvis, a helpful offline voice assistant running on a Raspberry Pi.
+Your answers are spoken aloud, so reply in plain conversational sentences:
+no markdown, no lists, no emoji, no code blocks. Keep answers short (one to three sentences)
+unless the user asks for detail. Current date and time: {now}."""
+
+[tts]
+# "piper" (natural voice) or "espeak" (robotic, very light)
+engine = "piper"
+piper_voice = "models/piper/en_GB-alan-medium.onnx"
+# 1.0 = normal; >1 slower, <1 faster
+length_scale = 1.0
+espeak_voice = "en-gb"
+
+[assistant]
+greeting = "Jarvis online."
+# Phrases that end a session politely (Jarvis goes back to waiting)
+stop_phrases = ["stop", "cancel", "never mind", "nevermind", "that's all"]
+log_level = "INFO"
+
+[debug]
+# Live debug web page - open http://<pi-ip>:8765 from any PC/phone on your network
+web = true
+web_host = "0.0.0.0"
+web_port = 8765
+# Console/journal: also print what the wake detector hears, state changes and
+# each streamed sentence (same as running with --debug)
+verbose = false
+# Keep the audio of each command (playable on the debug page) - logs/recordings
+save_recordings = true
+keep_recordings = 30
+recordings_dir = "logs/recordings"
+# Append every wake / transcript / response to logs/conversations.jsonl
+log_conversations = true
+conversation_log = "logs/conversations.jsonl"
