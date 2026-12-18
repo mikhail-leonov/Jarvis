@@ -24,6 +24,7 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "JarvisDebug/1.0"
     jarvis = None            # set by start_web_debug
     recordings: Path = Path(".")
+    pictures: Path = Path(".")
 
     def log_message(self, *_):   # silence default access log
         pass
@@ -49,6 +50,12 @@ class _Handler(BaseHTTPRequestHandler):
             f = self.recordings / m.group(1)
             if f.is_file():
                 return self._send(200, f.read_bytes(), "audio/wav")
+            return self._send(404, b"not found", "text/plain")
+        m = re.fullmatch(r"/pictures/([\w.-]+\.jpg)", self.path)
+        if m:
+            f = self.pictures / m.group(1)
+            if f.is_file():
+                return self._send(200, f.read_bytes(), "image/jpeg")
             return self._send(404, b"not found", "text/plain")
         if self.path == "/events":
             return self._stream()
@@ -113,6 +120,8 @@ def _local_ip() -> str:
 def start_web_debug(jarvis, host: str, port: int, recordings: Path):
     _Handler.jarvis = jarvis
     _Handler.recordings = recordings
+    if getattr(jarvis, "vision", None) is not None:
+        _Handler.pictures = jarvis.vision.dir
     try:
         server = ThreadingHTTPServer((host, port), _Handler)
     except OSError as exc:
@@ -166,6 +175,7 @@ PAGE = r"""<!DOCTYPE html>
  .transcript{background:#0f2a17} .transcript .k{color:var(--green)} .transcript .x{font-size:16px;color:#fff}
  .response{background:#2b2410} .response .k{color:var(--yellow)} .response .x{font-size:15px}
  .listening .k,.listening .x{color:var(--cyan)}
+ .picture{background:#2a1430} .picture .k{color:var(--violet)}
  .rag{background:#14203a} .rag .k{color:#79c0ff}
  .llm_sentence .k{color:var(--dim)} .llm_sentence .x{color:var(--dim)}
  .error{background:#3a1515} .error .k{color:var(--red)} .info .k{color:#58a6ff}
@@ -203,7 +213,7 @@ PAGE = r"""<!DOCTYPE html>
 <script>
 const $=id=>document.getElementById(id), log=$('log');
 const LABEL={wake_heard:'heard',wake:'wake',record:'audio',no_speech:'no speech',transcript:'you said',
-  llm_sentence:'sentence',response:'jarvis',rag:'knowledge',listening:'ready',error:'error',info:'info'};
+  llm_sentence:'sentence',response:'jarvis',rag:'knowledge',picture:'picture',listening:'ready',error:'error',info:'info'};
 const MAXLVL=6000;
 function pct(v){return Math.min(100,Math.sqrt(Math.max(0,v)/MAXLVL)*100)+'%'}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
@@ -220,6 +230,7 @@ function add(e){
   let extra='';
   if(e.seconds!==undefined)extra+=`<span class="s">${e.seconds.toFixed(2)} s</span>`;
   if(e.first!==undefined)extra+=`<span class="s">first words after ${e.first.toFixed(2)} s</span>`;
+  if(e.picture)extra+=`<br><a href="/pictures/${encodeURIComponent(e.picture)}" target="_blank"><img src="/pictures/${encodeURIComponent(e.picture)}" style="max-width:100%;max-height:360px;margin-top:6px;border-radius:6px"></a>`;
   if(e.file)extra+=`<audio controls preload="none" src="/recordings/${encodeURIComponent(e.file)}"></audio>`;
   d.innerHTML=`<span class="t">${esc(e.time)}</span><span class="k">${LABEL[e.type]}</span>
     <span class="x">${esc(e.text)}${extra}</span>`;

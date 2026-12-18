@@ -55,6 +55,15 @@ class Jarvis:
         self.llm = OllamaChat(cfg.llm)
         self.mic = Microphone(cfg.audio.input_device, cfg.audio.input_rate, cfg.audio.mic_gain)
         self.stop_phrases = {p.lower() for p in cfg.assistant.stop_phrases}
+        # "Take a picture and ..." (OCR / object detection)
+        self.vision = None
+        if cfg.get("vision", {}).get("enabled", True):
+            try:
+                from .vision import Vision
+
+                self.vision = Vision(cfg.vision)
+            except Exception as exc:
+                log.warning("Picture commands unavailable: %s", exc)
         # Tiny RAG: your own facts, looked up before every question
         self.rag_cfg = cfg.get("rag", {})
         self.kb = None
@@ -146,6 +155,13 @@ class Jarvis:
             self.say_and_wait("Okay, I've cleared our conversation.")
             return False
 
+        if self.vision is not None:
+            from .vision import parse_command
+
+            mode = parse_command(text)
+            if mode:
+                return self._picture(mode)
+
         self._state("thinking")
         self.mic.mute()
         t0 = time.time()
@@ -193,6 +209,25 @@ class Jarvis:
         except Exception as exc:
             bus.emit("error", f"LLM: {exc}")
             self.speech.say("Sorry, my language model isn't responding right now.")
+        self.speech.wait()
+        self.mic.unmute()
+        return True
+
+    def _picture(self, mode: str) -> bool:
+        self._state("looking")
+        self.mic.mute()
+        try:
+            r = self.vision.run(mode)
+            bus.emit("picture", r["say"], seconds=r["seconds"], picture=r["file"],
+                     objects=r["objects"], ocr=r["text"], mode=mode)
+            answer = r["say"]
+        except Exception as exc:
+            bus.emit("error", f"picture: {exc}")
+            answer = "Sorry, I couldn't take a picture."
+        self._state("speaking")
+        self.speech.say(answer)
+        bus.emit("response", answer, model="camera")
+        self.llm.remember("(asked to take a picture)", answer)
         self.speech.wait()
         self.mic.unmute()
         return True

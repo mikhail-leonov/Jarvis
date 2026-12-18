@@ -139,6 +139,14 @@ Before answering, Jarvis searches your own facts and gives any match to the LLM,
 * For scripts: `curl "http://<pi-ip>:8766/search?q=green+wall"` and `curl -H 'Content-Type: application/json' -d '{"text":"My dog is Rex."}' http://<pi-ip>:8766/add`.
 * Settings are in `[rag]` in `config.toml`.
 
+## Pictures: "Take a picture and ..."
+
+* **"Jarvis, take a picture and read it"** reads the text in view (Tesseract OCR, a few seconds). Also "read this", "...and tell me what it says".
+* **"Jarvis, take a picture and tell me what you see"** names the things in view (a small SSD MobileNet detector, 80 everyday objects such as people, cups, laptops, chairs, bottles, phones; well under a second on a Pi 4). Also "what do you see?".
+* **"Jarvis, take a picture"** does both.
+
+Jarvis answers in a sentence ("I can see a person, a cup and a laptop." / "It says: ..."). Every picture is saved to `logs/pictures` (last 30, with boxes around the objects it found) and shown on the debug page. The camera is opened only for the picture; the microphone keeps working. Settings are in `[vision]` in `config.toml`. Tesseract, OpenCV and the detector install/download automatically. Object detection needs Python 3.11/3.12 (Raspberry Pi OS Bookworm); on newer systems Jarvis still reads text.
+
 ## Startup checks
 
 Every time Jarvis starts (by hand or at boot), it first checks that:

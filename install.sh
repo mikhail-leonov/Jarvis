@@ -27,7 +27,7 @@ VOSK_URL="https://alphacephei.com/vosk/models/$VOSK_NAME.zip"
 PIPER_VOICE="en_GB-alan-medium"
 PIPER_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium"
 APT_PACKAGES=(python3 python3-venv python3-dev python3-pip libportaudio2 portaudio19-dev
-              alsa-utils espeak-ng unzip curl ca-certificates zstd util-linux)
+              alsa-utils espeak-ng unzip curl ca-certificates zstd util-linux tesseract-ocr)
 
 AUTOSTART=1
 for arg in "$@"; do

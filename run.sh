@@ -151,6 +151,16 @@ if [[ ! -x "$PY" ]]; then
   exit 1
 fi
 
+# Tesseract (reads text in pictures) comes from apt; install it once if it's missing.
+if ! command -v tesseract >/dev/null 2>&1; then
+  if [[ -t 0 ]]; then
+    echo "Installing tesseract-ocr (reads text in pictures)..."
+    sudo apt-get install -y -qq tesseract-ocr || echo "Could not install tesseract-ocr; 'read' pictures won't work." >&2
+  else
+    echo "tesseract-ocr is missing; run ./run.sh once in a terminal (or ./install.sh) to install it." >&2
+  fi
+fi
+
 # New Python packages after an update (e.g. sqlite-vec): install them before starting.
 REQ_HASH="$(sha256sum requirements.txt | cut -d' ' -f1)"
 if [[ "$(cat .install/requirements.sha 2>/dev/null)" != "$REQ_HASH" ]]; then

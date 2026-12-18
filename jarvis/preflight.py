@@ -175,6 +175,45 @@ def check_devices(cfg, wait: float = 60) -> None:
     log.info("✓ Speaker: %s", want_out or pick_output_device() or "system default")
 
 
+def ensure_detector(model_dir: Path) -> None:
+    if (model_dir / "detect.tflite").exists() and (model_dir / "labelmap.txt").exists():
+        log.info("✓ Object detector: %s", model_dir.name)
+        return
+    from .vision import DETECTOR_URL
+
+    bus.emit("info", "downloading object detector (3 MB)")
+    with tempfile.TemporaryDirectory() as tmp:
+        zpath = Path(tmp) / "detector.zip"
+        _download(DETECTOR_URL, zpath)
+        model_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(zpath) as z:
+            for name in ("detect.tflite", "labelmap.txt"):
+                (model_dir / name).write_bytes(z.read(name))
+    log.info("✓ Object detector downloaded")
+
+
+def check_vision(cfg) -> None:
+    """Pictures are optional: problems here are warnings, Jarvis still starts."""
+    vis = cfg.get("vision", {})
+    if not vis.get("enabled", True):
+        return
+    try:
+        ensure_detector(resolve_path(vis.get("detector_dir", "models/detector")))
+    except Exception as exc:
+        log.warning("Object detector unavailable (%s); 'what do you see' won't work", exc)
+    if shutil.which("tesseract"):
+        log.info("✓ Text reading: tesseract")
+    else:
+        log.warning("tesseract-ocr is not installed; 'read it' pictures won't work (sudo apt install tesseract-ocr)")
+    from .vision import find_camera
+
+    cam = vis.get("camera", "") or find_camera()
+    if cam == 0 and not Path("/dev/video0").exists():
+        log.warning("No webcam video device found; picture commands won't work until it's plugged in")
+    else:
+        log.info("✓ Camera: %s", cam if cam != 0 else "/dev/video0")
+
+
 def run_all(cfg, devices: bool = True) -> None:
     bus.emit("info", "checking devices and models")
     if devices:
@@ -187,6 +226,7 @@ def run_all(cfg, devices: bool = True) -> None:
     if cfg.tts.engine.lower() == "piper":
         ensure_piper(resolve_path(cfg.tts.piper_voice))
     ensure_ollama_model(cfg.llm.url, cfg.llm.model)
+    check_vision(cfg)
     rag = cfg.get("rag", {})
     if rag.get("enabled", True) and rag.get("vector_db", True):
         try:  # embedding model for the knowledge vector DB (key-word search works without it)

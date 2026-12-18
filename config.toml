@@ -133,6 +133,23 @@ min_overlap = 0.6
 # this share of the key words of the entry's question (0.8 = all of color/green/wall).
 qa_overlap = 0.8
 
+[vision]
+# "Jarvis, take a picture and read it" (OCR with Tesseract) or
+# "Jarvis, take a picture and tell me what you see" (object detection, 80 everyday things).
+enabled = true
+# Webcam: empty = find the C270 automatically, or e.g. "/dev/video0"
+camera = ""
+width = 1280
+height = 720
+# Tesseract language(s), e.g. "eng" or "eng+deu" (extra languages: sudo apt install tesseract-ocr-deu)
+ocr_language = "eng"
+# Only name objects the detector is at least this sure about (0-1)
+min_score = 0.5
+detector_dir = "models/detector"
+# Pictures are saved here (with boxes around found objects) and shown on the debug page
+pictures_dir = "logs/pictures"
+keep_pictures = 30
+
 [debug]
 # Live debug web page - open http://<pi-ip>:8765 from any PC/phone on your network
 web = true
