@@ -62,10 +62,15 @@ history_turns = 6
 history_reset_seconds = 300
 # Keep the model loaded in RAM between questions
 keep_alive = "60m"
-system_prompt = """You are Jarvis, a helpful offline voice assistant running on a Raspberry Pi.
-Your answers are spoken aloud, so reply in plain conversational sentences:
-no markdown, no lists, no emoji, no code blocks. Keep answers short (one to three sentences)
-unless the user asks for detail. Current date and time: {now}."""
+# Answers are kept short and human: at most this many sentences are spoken, and the
+# model may generate at most max_tokens tokens (about 0.75 words each).
+max_sentences = 2
+max_tokens = 60
+system_prompt = """You are Jarvis, a witty, calm British butler-style assistant talking out loud.
+Talk like a real person in a quick spoken conversation: one short sentence, two at most,
+under 25 words. Answer the question directly, no introductions, no "As an AI", no lists,
+no markdown, no emoji, no step-by-step explanations. If more detail might help, offer it
+in a few words instead of giving it. Current date and time: {now}."""
 
 [tts]
 # "piper" (natural voice) or "espeak" (robotic, very light)

@@ -20,6 +20,8 @@ class OllamaChat:
         self.url = cfg.url.rstrip("/")
         self.model = cfg.model
         self.temperature = float(cfg.temperature)
+        self.max_sentences = int(cfg.get("max_sentences", 2))
+        self.max_tokens = int(cfg.get("max_tokens", 60))
         self.keep_alive = cfg.keep_alive
         self.system_prompt = cfg.system_prompt
         self.history_turns = int(cfg.history_turns)
@@ -92,10 +94,12 @@ class OllamaChat:
             "messages": self._messages(user_text, context),
             "stream": True,
             "keep_alive": self.keep_alive,
-            "options": {"temperature": self.temperature},
+            "options": {"temperature": self.temperature,
+                        **({"num_predict": self.max_tokens} if self.max_tokens > 0 else {})},
         }
-        full = []
         pending = ""
+        spoken: list[str] = []
+        limit = self.max_sentences if self.max_sentences > 0 else 10**6
         with requests.post(f"{self.url}/api/chat", json=payload, stream=True, timeout=(5, 300)) as resp:
             resp.raise_for_status()
             for line in resp.iter_lines():
@@ -105,7 +109,6 @@ class OllamaChat:
                 if "error" in chunk:
                     raise RuntimeError(chunk["error"])
                 piece = chunk.get("message", {}).get("content", "")
-                full.append(piece)
                 pending += piece
                 while True:
                     # cut at the first sentence end followed by whitespace, once the
@@ -115,13 +118,22 @@ class OllamaChat:
                         break
                     sentence, pending = pending[:cut].strip(), pending[cut:].lstrip()
                     if sentence:
+                        spoken.append(sentence)
                         yield sentence
+                if len(spoken) >= limit:
+                    break  # long enough: closing the stream stops the model generating
                 if chunk.get("done"):
                     break
-        if pending.strip():
-            yield pending.strip()
+        tail = pending.strip()
+        if tail and len(spoken) < limit:
+            if not spoken or tail[-1] in ".!?":
+                if tail[-1] not in ".!?":
+                    tail += "."  # cut off by max_tokens: still end like a sentence
+                spoken.append(tail)
+                yield tail
+            # else: an unfinished sentence after a complete one, cut by max_tokens - drop it
 
-        answer = "".join(full).strip()
+        answer = " ".join(spoken).strip()
         self.remember(user_text, answer)
         log.debug("Jarvis: %s", answer)
 
