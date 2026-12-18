@@ -19,11 +19,11 @@ log = logging.getLogger("jarvis.events")
 
 _COLORS = {
     "state": "90", "wake_heard": "36", "wake": "1;36", "record": "35", "no_speech": "33",
-    "transcript": "1;32", "llm_sentence": "37", "response": "1;33", "error": "1;31", "info": "34",
+    "transcript": "1;32", "llm_sentence": "37", "response": "1;33", "rag": "1;34", "error": "1;31", "info": "34",
 }
 _ICONS = {
     "wake_heard": "👂 heard  ", "wake": "🔔 WAKE   ", "record": "🎙  audio  ", "no_speech": "…  silence",
-    "transcript": "📝 YOU    ", "llm_sentence": "   ↳      ", "response": "🤖 JARVIS ", "error": "❌ ERROR  ",
+    "transcript": "📝 YOU    ", "llm_sentence": "   ↳      ", "response": "🤖 JARVIS ", "rag": "📚 FACTS  ", "error": "❌ ERROR  ",
     "info": "ℹ  info   ", "state": "•  state  ",
 }
 
@@ -81,7 +81,7 @@ class EventBus:
             self.history.append(event)
         self._publish(event)
         self._print(event)
-        if self.jsonl and etype in ("wake", "transcript", "response", "no_speech", "error", "record"):
+        if self.jsonl and etype in ("wake", "transcript", "rag", "response", "no_speech", "error", "record"):
             try:
                 with open(self.jsonl, "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(event, ensure_ascii=False) + "\n")

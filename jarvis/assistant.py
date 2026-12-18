@@ -44,6 +44,23 @@ class Jarvis:
         self.llm = OllamaChat(cfg.llm)
         self.mic = Microphone(cfg.audio.input_device, cfg.audio.input_rate, cfg.audio.mic_gain)
         self.stop_phrases = {p.lower() for p in cfg.assistant.stop_phrases}
+        # Tiny RAG: your own facts, looked up before every question
+        self.rag_cfg = cfg.get("rag", {})
+        self.kb = None
+        if self.rag_cfg.get("enabled", True):
+            from .rag import KnowledgeBase, start_rag_server
+
+            self.kb = KnowledgeBase(resolve_path(self.rag_cfg.get("folder", "knowledge")),
+                                    cfg=self.rag_cfg, ollama_url=cfg.llm.url)
+            if self.rag_cfg.get("server", True):
+                try:
+                    start_rag_server(self.kb, self.rag_cfg.get("host", "0.0.0.0"),
+                                     int(self.rag_cfg.get("port", 8766)),
+                                     int(self.rag_cfg.get("top_k", 3)),
+                                     float(self.rag_cfg.get("min_overlap", 0.6)),
+                                     float(self.rag_cfg.get("qa_overlap", 0.8)))
+                except OSError as exc:
+                    log.warning("Knowledge server not started: %s", exc)
         # Short "let me think" phrases, synthesized once in the background so they play instantly.
         self.fillers: list[bytes] = []
         self._last_filler = -1
@@ -121,10 +138,26 @@ class Jarvis:
         self._state("thinking")
         self.mic.mute()
         t0 = time.time()
+        context = []
+        if self.kb is not None:
+            try:
+                hits = self.kb.search(text, int(self.rag_cfg.get("top_k", 3)),
+                                      float(self.rag_cfg.get("min_overlap", 0.6)),
+                                     float(self.rag_cfg.get("qa_overlap", 0.8)))
+            except Exception as exc:
+                bus.emit("error", f"knowledge base: {exc}")
+                hits = []
+            context = [h["text"] for h in hits]
+            if hits:
+                bus.emit("rag", " | ".join(f'{h["text"]} ({h["mode"]} {h["score"]})'.replace("\n", " ")
+                                           for h in hits),
+                         seconds=time.time() - t0, scores=[h["score"] for h in hits])
+            else:
+                bus.emit("rag", f"nothing found ({self.kb.mode} search)", seconds=time.time() - t0)
         first = None
         parts = []
         try:
-            for sentence in self.llm.stream_sentences(text):
+            for sentence in self.llm.stream_sentences(text, context):
                 if first is None:
                     first = time.time() - t0
                     self._state("speaking")

@@ -187,3 +187,9 @@ def run_all(cfg, devices: bool = True) -> None:
     if cfg.tts.engine.lower() == "piper":
         ensure_piper(resolve_path(cfg.tts.piper_voice))
     ensure_ollama_model(cfg.llm.url, cfg.llm.model)
+    rag = cfg.get("rag", {})
+    if rag.get("enabled", True) and rag.get("vector_db", True):
+        try:  # embedding model for the knowledge vector DB (key-word search works without it)
+            ensure_ollama_model(cfg.llm.url, rag.get("embed_model", "all-minilm"))
+        except Exception as exc:
+            log.warning("Embedding model unavailable (%s); knowledge search will use key words", exc)

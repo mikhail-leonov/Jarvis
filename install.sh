@@ -24,8 +24,8 @@ VENV="$PROJECT_DIR/.venv"
 STATE_DIR="$PROJECT_DIR/.install"
 VOSK_NAME="vosk-model-small-en-us-0.15"
 VOSK_URL="https://alphacephei.com/vosk/models/$VOSK_NAME.zip"
-PIPER_VOICE="en_GB-alan-medium"
-PIPER_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium"
+PIPER_VOICE="en_GB-semaine-medium"
+PIPER_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/semaine/medium"
 APT_PACKAGES=(python3 python3-venv python3-dev python3-pip libportaudio2 portaudio19-dev
               alsa-utils espeak-ng unzip curl ca-certificates zstd util-linux)
 
@@ -36,6 +36,7 @@ for arg in "$@"; do
     --uninstall-service)
       systemctl --user disable --now "$SERVICE_NAME" 2>/dev/null || true
       rm -f "$SERVICE_FILE"; systemctl --user daemon-reload || true
+      mkdir -p "$STATE_DIR"; touch "$STATE_DIR/no-autostart"
       echo "Autostart service removed."; exit 0 ;;
     -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 1 ;;
@@ -263,28 +264,9 @@ fi
 chmod +x "$PROJECT_DIR/run.sh"
 if (( AUTOSTART )); then
   step "Autostart at boot"
-  # Linger = start this user's services at boot without anyone logging in
-  if [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == "yes" ]]; then
-    skip "Linger enabled for $USER"
-  else
-    sudo loginctl enable-linger "$USER"; ok "Linger enabled for $USER"
-  fi
-  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-  for _ in {1..10}; do [[ -S "$XDG_RUNTIME_DIR/bus" ]] && break; sleep 1; done
-
-  mkdir -p "$(dirname "$SERVICE_FILE")"
-  NEW_UNIT="$(sed "s#__PROJECT_DIR__#$PROJECT_DIR#g" systemd/jarvis.service)"
-  if [[ -f "$SERVICE_FILE" && "$(cat "$SERVICE_FILE")" == "$NEW_UNIT" ]]; then
-    skip "Service file $SERVICE_FILE"
-  else
-    printf '%s\n' "$NEW_UNIT" > "$SERVICE_FILE"; ok "Service file written"
-  fi
-  systemctl --user daemon-reload
-  if systemctl --user is-enabled --quiet "$SERVICE_NAME"; then
-    skip "Service '$SERVICE_NAME' enabled"
-  else
-    systemctl --user enable "$SERVICE_NAME" >/dev/null; ok "Service '$SERVICE_NAME' enabled"
-  fi
+  "$PROJECT_DIR/run.sh" enable    # run.sh owns the autostart setup (and repairs it on every start)
+else
+  touch "$STATE_DIR/no-autostart"
 fi
 
 touch "$STATE_DIR/installed"

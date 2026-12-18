@@ -10,6 +10,8 @@ import subprocess
 import threading
 import wave
 
+import numpy as np
+
 from .audio import Speaker
 from .config import resolve_path
 
@@ -25,6 +27,28 @@ def clean_for_speech(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def ai_voice_effect(pcm: np.ndarray, rate: int, amount: float) -> np.ndarray:
+    """A light "AI assistant" sheen: a short room-like reverb plus a faint doubled voice.
+    amount 0 = off, 0.3 = subtle, 1 = strong. Cheap enough for a Pi (pure numpy)."""
+    if amount <= 0 or pcm.size == 0:
+        return pcm
+    x = pcm.astype(np.float32)
+    tail = int(0.25 * rate)
+    y = np.concatenate([x, np.zeros(tail, np.float32)])
+    wet = np.zeros_like(y)
+    # a few early reflections (metallic, close room) ...
+    for ms, g in ((11, 0.45), (17, 0.35), (23, 0.28), (31, 0.2), (43, 0.14), (61, 0.09)):
+        d = int(rate * ms / 1000)
+        wet[d:] += g * y[:-d]
+    # ... and a faint copy 6 ms late, which gives the slightly synthetic double voice
+    d = int(rate * 0.006)
+    wet[d:] += 0.35 * y[:-d]
+    out = y + amount * wet
+    peak = np.max(np.abs(out)) or 1.0
+    out *= min(1.0, 30000.0 / peak) if peak > 30000 else 1.0
+    return out.astype(np.int16)
+
+
 class PiperTTS:
     def __init__(self, cfg):
         from piper import PiperVoice
@@ -33,17 +57,49 @@ class PiperTTS:
         log.info("Loading Piper voice %s", path.name)
         self.voice = PiperVoice.load(str(path))
         self.length_scale = float(cfg.length_scale)
+        # pitch < 1 = deeper. Done by synthesizing faster and playing at a lower sample
+        # rate, so the speed stays the same and it costs nothing on the Pi.
+        self.pitch = float(cfg.get("pitch", 1.0)) or 1.0
+        self.effect = float(cfg.get("effect", 0.0))
+        self.speaker_id = None
+        name = str(cfg.get("piper_speaker", "") or "")
+        if name:
+            ids = getattr(self.voice.config, "speaker_id_map", {}) or {}
+            if name.isdigit():
+                self.speaker_id = int(name)
+            elif name in ids:
+                self.speaker_id = ids[name]
+            else:
+                log.warning("Speaker %r not in this voice (has: %s); using the default",
+                            name, ", ".join(ids) or "one speaker")
+        log.info("Voice %s%s, pitch %.2f, effect %.2f", path.stem,
+                 f" ({name})" if self.speaker_id is not None else "", self.pitch, self.effect)
 
     def synthesize(self, text: str) -> bytes:
+        length = self.length_scale * self.pitch
         buf = io.BytesIO()
         with wave.open(buf, "wb") as wf:
             if hasattr(self.voice, "synthesize_wav"):  # piper-tts >= 1.3
                 from piper import SynthesisConfig
 
-                self.voice.synthesize_wav(text, wf, syn_config=SynthesisConfig(length_scale=self.length_scale))
+                self.voice.synthesize_wav(text, wf, syn_config=SynthesisConfig(
+                    length_scale=length, speaker_id=self.speaker_id))
             else:  # piper-tts 1.2
-                self.voice.synthesize(text, wf, length_scale=self.length_scale)
-        return buf.getvalue()
+                self.voice.synthesize(text, wf, length_scale=length, speaker_id=self.speaker_id)
+        if self.pitch == 1.0 and self.effect <= 0:
+            return buf.getvalue()
+        buf.seek(0)
+        with wave.open(buf, "rb") as wf:
+            rate = wf.getframerate()
+            pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+        pcm = ai_voice_effect(pcm, rate, self.effect)
+        out = io.BytesIO()
+        with wave.open(out, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(int(round(rate * self.pitch)))
+            wf.writeframes(pcm.tobytes())
+        return out.getvalue()
 
 
 class EspeakTTS:

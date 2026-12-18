@@ -12,6 +12,9 @@
 #                            output (what was heard, transcript, answer, timings),
 #                            then restart the service when you press Ctrl+C
 #     ./run.sh logs          follow the live output of the running Jarvis
+#     ./run.sh enable        make Jarvis start automatically at every boot
+#                            (done automatically whenever you run ./run.sh)
+#     ./run.sh disable       turn autostart off
 # =============================================================================
 set -euo pipefail
 
@@ -38,13 +41,64 @@ running_pid() {
 
 service_active() { systemctl --user is-active --quiet jarvis 2>/dev/null; }
 
+# ---------- autostart at boot ------------------------------------------------
+# A systemd *user* service runs "run.sh --service" at boot. "Linger" makes it start
+# without anyone logging in. run.sh checks this on every manual start and repairs it.
+SERVICE_FILE="$HOME/.config/systemd/user/jarvis.service"
+NO_AUTOSTART="$PROJECT_DIR/.install/no-autostart"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+unit_text() { sed "s#__PROJECT_DIR__#$PROJECT_DIR#g" "$PROJECT_DIR/systemd/jarvis.service"; }
+linger_on() { [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == "yes" ]]; }
+autostart_ok() {
+  [[ -f "$SERVICE_FILE" && "$(cat "$SERVICE_FILE")" == "$(unit_text)" ]] &&
+    systemctl --user is-enabled --quiet jarvis 2>/dev/null && linger_on
+}
+
+enable_autostart() {
+  rm -f "$NO_AUTOSTART"
+  chmod +x "$PROJECT_DIR/run.sh"
+  mkdir -p "$(dirname "$SERVICE_FILE")"
+  if [[ ! -f "$SERVICE_FILE" || "$(cat "$SERVICE_FILE")" != "$(unit_text)" ]]; then
+    unit_text > "$SERVICE_FILE"
+    systemctl --user daemon-reload
+    echo "Autostart: service file written ($SERVICE_FILE)."
+  fi
+  systemctl --user is-enabled --quiet jarvis 2>/dev/null || {
+    systemctl --user enable jarvis >/dev/null 2>&1 && echo "Autostart: service enabled."; }
+  if ! linger_on; then
+    if [[ -t 0 ]]; then sudo loginctl enable-linger "$USER"
+    else sudo -n loginctl enable-linger "$USER" 2>/dev/null; fi
+    linger_on && echo "Autostart: linger enabled (starts at boot without login)." ||
+      echo "Autostart: could not enable linger. Run once: sudo loginctl enable-linger $USER" >&2
+  fi
+  autostart_ok && echo "Autostart is ON: Jarvis starts at every boot."
+}
+
+ensure_autostart() {
+  [[ -f "$NO_AUTOSTART" ]] && return 0
+  autostart_ok && return 0
+  echo "Autostart is not fully set up; fixing it..."
+  enable_autostart || echo "Autostart setup failed; see messages above." >&2
+}
+
 case "$MODE" in
+  enable)
+    enable_autostart || true; exit 0 ;;
+  disable)
+    mkdir -p "$(dirname "$NO_AUTOSTART")"; touch "$NO_AUTOSTART"
+    systemctl --user disable jarvis >/dev/null 2>&1 || true
+    echo "Autostart is OFF (Jarvis keeps running until you ./run.sh stop). Turn on again: ./run.sh enable"
+    exit 0 ;;
   status)
     if pid="$(running_pid)"; then
       echo "Jarvis is running (PID $pid)$(service_active && echo ', via autostart service')."
     else
       echo "Jarvis is not running."
     fi
+    if autostart_ok; then echo "Autostart at boot: ON"
+    elif [[ -f "$NO_AUTOSTART" ]]; then echo "Autostart at boot: OFF (./run.sh enable to turn on)"
+    else echo "Autostart at boot: not set up (./run.sh enable)"; fi
     exit 0 ;;
   stop)
     if service_active; then
@@ -68,6 +122,7 @@ case "$MODE" in
       echo "No logs yet (Jarvis is not running as a service and logs/jarvis.log does not exist)."; exit 0
     fi ;;
   debug)
+    ensure_autostart
     RESTART_SERVICE=0
     if service_active; then
       echo "Stopping the autostart service while debugging..."
@@ -84,7 +139,8 @@ case "$MODE" in
       echo "Restarting the autostart service..."; systemctl --user start jarvis
     fi
     exit 0 ;;
-  foreground|--background|--service) ;;
+  foreground|--background) ensure_autostart ;;
+  --service) ;;
   -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
   *) echo "Unknown option: $MODE (see ./run.sh --help)" >&2; exit 1 ;;
 esac
@@ -93,6 +149,17 @@ esac
 if [[ ! -x "$PY" ]]; then
   echo "Jarvis is not installed yet. Run ./install.sh first." >&2
   exit 1
+fi
+
+# New Python packages after an update (e.g. sqlite-vec): install them before starting.
+REQ_HASH="$(sha256sum requirements.txt | cut -d' ' -f1)"
+if [[ "$(cat .install/requirements.sha 2>/dev/null)" != "$REQ_HASH" ]]; then
+  echo "requirements.txt changed; installing Python packages..."
+  if "$PROJECT_DIR/.venv/bin/pip" install -q -r requirements.txt; then
+    mkdir -p .install && echo "$REQ_HASH" > .install/requirements.sha
+  else
+    echo "Package install failed (no internet?); starting anyway, will retry next start." >&2
+  fi
 fi
 
 ensure_ollama() {

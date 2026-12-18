@@ -70,9 +70,20 @@ unless the user asks for detail. Current date and time: {now}."""
 [tts]
 # "piper" (natural voice) or "espeak" (robotic, very light)
 engine = "piper"
-piper_voice = "models/piper/en_GB-alan-medium.onnx"
-# 1.0 = normal; >1 slower, <1 faster
-length_scale = 1.0
+# A calm, refined British (RP) male voice, in the style of a movie AI butler.
+# Downloaded automatically at startup if missing. Other British male voices to try:
+#   models/piper/en_GB-alan-medium.onnx                  (piper_speaker = "")
+#   models/piper/en_GB-northern_english_male-medium.onnx (piper_speaker = "")
+piper_voice = "models/piper/en_GB-semaine-medium.onnx"
+# Semaine has 4 speakers: obadiah (calm, low male), spike (male, sharper),
+# prudence and poppy (female). Leave empty for single-speaker voices.
+piper_speaker = "obadiah"
+# 1.0 = normal; >1 slower, <1 faster (obadiah speaks slowly by default)
+length_scale = 0.9
+# <1 = deeper voice (0.93 = about one semitone lower), 1.0 = unchanged
+pitch = 0.95
+# Light "AI assistant" reverb/doubling: 0 = off, 0.3 = subtle, 0.6 = strong
+effect = 0.3
 espeak_voice = "en-gb"
 
 [assistant]
@@ -83,6 +94,33 @@ fillers = ["Let me think...", "Hmm...", "Ehhh...", "Thinking...", "One moment...
 # Phrases that end a session politely (Jarvis goes back to waiting)
 stop_phrases = ["stop", "cancel", "never mind", "nevermind", "that's all"]
 log_level = "INFO"
+
+[rag]
+# Tiny knowledge base: Jarvis looks up your own facts before each answer and gives
+# any match to the LLM. Facts are text files in the knowledge/ folder.
+enabled = true
+folder = "knowledge"
+# Facts are held in a tiny vector database (SQLite + sqlite-vec, file knowledge/.vectors.db)
+# with embeddings from a small Ollama model (all-minilm, 46 MB; downloaded automatically).
+vector_db = true
+embed_model = "all-minilm"
+# Cosine similarity (0-1) your question needs to a Q/A entry's question / to a plain fact.
+qa_similarity = 0.75
+fact_similarity = 0.45
+# After the vector match, also require the key words (see min_overlap / qa_overlap), so a
+# Q/A entry is used only for its own question. Set false for pure vector matching.
+keyword_check = true
+# Web page to view, test and add facts: http://<pi-ip>:8766  (also /search?q=... as JSON)
+server = true
+host = "0.0.0.0"
+port = 8766
+# How many facts to pass to the LLM, and how many of the question's key words a fact
+# must contain (0.6 = 60%). Raise it if unrelated facts show up.
+top_k = 3
+min_overlap = 0.6
+# Q/A entries ("Q: ..." + "A: ...") are supplied ONLY when your question contains at least
+# this share of the key words of the entry's question (0.8 = all of color/green/wall).
+qa_overlap = 0.8
 
 [debug]
 # Live debug web page - open http://<pi-ip>:8765 from any PC/phone on your network

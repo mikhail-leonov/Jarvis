@@ -68,19 +68,24 @@ class OllamaChat:
     def reset(self):
         self.history.clear()
 
-    def _messages(self, user_text: str) -> list[dict]:
+    def _messages(self, user_text: str, context: list[str] | None = None) -> list[dict]:
         if time.time() - self.last_used > self.reset_after:
             self.history.clear()
         now = datetime.now().strftime("%A, %d %B %Y, %H:%M")
-        system = {"role": "system", "content": self.system_prompt.format(now=now)}
+        content = self.system_prompt.format(now=now)
+        if context:
+            content += ("\n\nFacts from the user's own knowledge base. They are correct, even if "
+                        "they seem surprising; when the question is about them, answer from them:\n"
+                        + "\n".join(f"- {c.replace(chr(10), ' ')}" for c in context))
+        system = {"role": "system", "content": content}
         recent = self.history[-2 * self.history_turns :] if self.history_turns > 0 else []
         return [system, *recent, {"role": "user", "content": user_text}]
 
-    def stream_sentences(self, user_text: str) -> Iterator[str]:
+    def stream_sentences(self, user_text: str, context: list[str] | None = None) -> Iterator[str]:
         """Yields the answer one sentence at a time, as soon as each is complete."""
         payload = {
             "model": self.model,
-            "messages": self._messages(user_text),
+            "messages": self._messages(user_text, context),
             "stream": True,
             "keep_alive": self.keep_alive,
             "options": {"temperature": self.temperature},

@@ -56,6 +56,7 @@ WHISPER_MODEL=base.en ./install.sh     # use a different speech-to-text model
 | `./run.sh stop` | Stops Jarvis, whether it was started by the service or by hand |
 | `./run.sh debug` | Runs in the terminal with verbose output (see Debugging) |
 | `./run.sh logs` | Follows the live output |
+| `./run.sh enable` / `disable` | Turns starting at boot on or off. Every `./run.sh` start checks autostart and repairs it. |
 | `./run.sh --service` | Used by autostart. If you started a copy by hand, it waits for that copy to stop. |
 
 Other useful commands:
@@ -123,6 +124,20 @@ Settings are in the `[debug]` section of `config.toml`. The page has no password
 * **STT speed vs accuracy**: `[stt] whisper_model` = `tiny.en` / `base.en` / `small.en`, or set `engine = "vosk"` for the lightest option.
 * **Voice**: any Piper voice from https://huggingface.co/rhasspy/piper-voices. Put the `.onnx` file and its `.onnx.json` file in `models/piper/` and set `[tts] piper_voice`.
 * **Audio devices**: `[audio] input_device`, `output_device`, `mic_gain`
+
+## Voice
+
+Jarvis speaks with a calm, refined British male voice in the style of a movie AI butler: the Piper `en_GB-semaine-medium` voice, speaker `obadiah`, a little faster and deeper, with a light AI-style reverb. It's a similar style, not the film actor's voice. Tune it in `[tts]` in `config.toml`: `length_scale` (speed), `pitch` (lower = deeper), `effect` (0 = off). Other voices are listed there too.
+
+## Knowledge base (tiny RAG)
+
+Before answering, Jarvis searches your own facts and gives any match to the LLM, so it can answer things it couldn't know. Facts are held in a tiny vector database: SQLite with the `sqlite-vec` extension (one file, `knowledge/.vectors.db`), with embeddings from Ollama's 46 MB `all-minilm` model. Both run comfortably on a Pi 4 and are installed/downloaded automatically. A Q/A entry is used only when your question is very similar to its `Q:` line (cosine similarity 0.75+) and contains its key words. If the vector DB can't run, Jarvis falls back to key-word search.
+
+* Facts are text files in the `knowledge/` folder, one fact per paragraph (blank line between facts). The sample `knowledge/facts.md` teaches it that the Green Wall is red: ask "Jarvis… what color is the Green Wall?"
+* Add facts on the knowledge page **http://192.168.1.205:8766**, which saves them to `knowledge/added.md`, or in your own file such as `knowledge/my-facts.md`. Changes are picked up immediately, with no restart.
+* The page also lets you test a question to see which facts it finds. The debug page shows a **KNOWLEDGE** line for every question.
+* For scripts: `curl "http://<pi-ip>:8766/search?q=green+wall"` and `curl -H 'Content-Type: application/json' -d '{"text":"My dog is Rex."}' http://<pi-ip>:8766/add`.
+* Settings are in `[rag]` in `config.toml`.
 
 ## Startup checks
 
