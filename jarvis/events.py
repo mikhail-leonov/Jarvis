@@ -19,18 +19,19 @@ log = logging.getLogger("jarvis.events")
 
 _COLORS = {
     "state": "90", "wake_heard": "36", "wake": "1;36", "record": "35", "no_speech": "33",
-    "transcript": "1;32", "llm_sentence": "37", "response": "1;33", "rag": "1;34", "error": "1;31", "info": "34",
+    "transcript": "1;32", "llm_sentence": "37", "response": "1;33", "rag": "1;34", "error": "1;31", "info": "34", "listening": "1;36",
 }
 _ICONS = {
     "wake_heard": "👂 heard  ", "wake": "🔔 WAKE   ", "record": "🎙  audio  ", "no_speech": "…  silence",
     "transcript": "📝 YOU    ", "llm_sentence": "   ↳      ", "response": "🤖 JARVIS ", "rag": "📚 FACTS  ", "error": "❌ ERROR  ",
-    "info": "ℹ  info   ", "state": "•  state  ",
+    "info": "ℹ  info   ", "listening": "👂 READY  ", "state": "•  state  ",
 }
 
 
 class EventBus:
     def __init__(self):
-        self.verbose = False          # show what the wake detector hears + states
+        self.verbose = False          # show states + streamed sentences
+        self.show_heard = False       # show every word the wake detector hears (noisy)
         self.console = True
         self.jsonl: Path | None = None
         self.history: deque = deque(maxlen=300)
@@ -39,8 +40,9 @@ class EventBus:
         self.status: dict = {"state": "starting", "level": 0, "noise": 0, "threshold": 0}
         self._color = sys.stdout.isatty()
 
-    def configure(self, verbose: bool, jsonl: Path | None):
+    def configure(self, verbose: bool, jsonl: Path | None, show_heard: bool = False):
         self.verbose = verbose
+        self.show_heard = show_heard
         self.jsonl = jsonl
         if jsonl:
             jsonl.parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +94,9 @@ class EventBus:
         if not self.console:
             return
         etype = e["type"]
-        if etype in ("wake_heard", "state", "llm_sentence") and not self.verbose:
+        if etype == "wake_heard" and not self.show_heard:
+            return
+        if etype in ("state", "llm_sentence") and not self.verbose:
             return
         extra = ""
         if "seconds" in e:

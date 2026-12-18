@@ -129,11 +129,11 @@ class Jarvis:
         normalized = re.sub(r"[^\w\s']", "", text.lower()).strip()
         if normalized in self.stop_phrases:
             self.say_and_wait("Okay.")
-            return
+            return False
         if RESET_PATTERNS.search(normalized):
             self.llm.reset()
             self.say_and_wait("Okay, I've cleared our conversation.")
-            return
+            return False
 
         self._state("thinking")
         self.mic.mute()
@@ -166,7 +166,7 @@ class Jarvis:
                 self.llm.remember(text, answer)
                 self.speech.wait()
                 self.mic.unmute()
-                return
+                return True
         first = None
         parts = []
         try:
@@ -184,15 +184,21 @@ class Jarvis:
             self.speech.say("Sorry, my language model isn't responding right now.")
         self.speech.wait()
         self.mic.unmute()
+        return True
 
-    def listen_and_handle(self):
+    def listen_and_handle(self, follow_up: bool = False) -> bool:
+        """Records one question and answers it. Returns True if it was answered."""
         self._beep(rising=True)
-        self._state("recording")
+        self._state("listening for a follow-up" if follow_up else "recording")
         t0 = time.time()
-        audio = record_command(self.mic, self.wake.noise_floor, self.cfg.recorder)
+        rcfg = self.cfg.recorder
+        if follow_up:
+            rcfg = type(rcfg)(rcfg)
+            rcfg["start_timeout"] = float(self.cfg.assistant.get("follow_up_seconds", 6))
+        audio = record_command(self.mic, self.wake.noise_floor, rcfg)
         if audio is None:
             self._beep(rising=False)
-            return
+            return False
         name = self._save_recording(audio)
         bus.emit("record", f"captured {len(audio) / 16000:.1f} s of speech", seconds=time.time() - t0,
                  file=name)
@@ -210,8 +216,16 @@ class Jarvis:
 
         if not text or len(text) < 2:
             self.say_and_wait("Sorry, I didn't catch that.")
+            return False
+        return self.handle(text)
+
+    def conversation(self, answered: bool):
+        """After an answer, keep listening for a follow-up question (no wake word needed)
+        until you stop talking for follow_up_seconds."""
+        if float(self.cfg.assistant.get("follow_up_seconds", 6)) <= 0:
             return
-        self.handle(text)
+        while answered and not self.stop_event.is_set():
+            answered = self.listen_and_handle(follow_up=True)
 
     # -- main loop -------------------------------------------------------------
     def run(self):
@@ -226,6 +240,7 @@ class Jarvis:
         threshold = lambda nf: speech_threshold(nf, self.cfg.recorder)  # noqa: E731
         while not self.stop_event.is_set():
             self._state("waiting")
+            bus.emit("listening", f"listening for \"{self.cfg.wakeword.phrase}\" ...")
             result = self.wake.wait(self.mic, self.stop_event,
                                     interrupt=lambda: not self.injected.empty(), threshold_fn=threshold)
             if result is None:
@@ -235,13 +250,13 @@ class Jarvis:
                     kind, text = self.injected.get_nowait()
                     if kind == "wake":
                         bus.emit("wake", "wake simulated from debug page")
-                        self.listen_and_handle()
+                        self.conversation(self.listen_and_handle())
                     else:
                         bus.emit("wake", "typed question from debug page")
                         bus.emit("transcript", text, typed=True)
                         self.handle(text)
                 else:
-                    self.listen_and_handle()
+                    self.conversation(self.listen_and_handle())
             except queue.Empty:
                 pass
             except Exception as exc:  # keep running whatever happens
@@ -278,11 +293,13 @@ def main():
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
-    for noisy in ("urllib3", "faster_whisper", "httpx", "huggingface_hub"):
+    for noisy in ("urllib3", "faster_whisper", "httpx", "httpcore", "huggingface_hub", "piper",
+                  "piper_tts", "filelock", "asyncio"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     bus.configure(verbose=verbose,
                   jsonl=resolve_path(dbg.get("conversation_log", "logs/conversations.jsonl"))
-                  if dbg.get("log_conversations", True) else None)
+                  if dbg.get("log_conversations", True) else None,
+                  show_heard=bool(dbg.get("show_heard", False)))
 
     from .preflight import PreflightError, run_all
 

@@ -88,6 +88,9 @@ espeak_voice = "en-gb"
 
 [assistant]
 greeting = "Jarvis online."
+# After an answer, keep listening this many seconds for a follow-up question, with no
+# wake word needed (you hear a beep). 0 = always say "Jarvis" first.
+follow_up_seconds = 6
 # Said right after you finish talking, while Jarvis transcribes and thinks (one at random)
 use_fillers = true
 fillers = ["Let me think...", "Hmm...", "Ehhh...", "Thinking...", "One moment...", "Hmm, let me see...", "Good question..."]
@@ -133,6 +136,9 @@ web_port = 8765
 # Console/journal: also print what the wake detector hears, state changes and
 # each streamed sentence (same as running with --debug)
 verbose = false
+# Also print every word the wake-word detector hears while waiting (very chatty;
+# useful only to tune the wake word). The debug web page has a checkbox for it.
+show_heard = false
 # Keep the audio of each command (playable on the debug page) - logs/recordings
 save_recordings = true
 keep_recordings = 30

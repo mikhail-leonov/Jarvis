@@ -165,6 +165,7 @@ PAGE = r"""<!DOCTYPE html>
  .record .k{color:var(--violet)} .no_speech .k{color:var(--yellow)}
  .transcript{background:#0f2a17} .transcript .k{color:var(--green)} .transcript .x{font-size:16px;color:#fff}
  .response{background:#2b2410} .response .k{color:var(--yellow)} .response .x{font-size:15px}
+ .listening .k,.listening .x{color:var(--cyan)}
  .rag{background:#14203a} .rag .k{color:#79c0ff}
  .llm_sentence .k{color:var(--dim)} .llm_sentence .x{color:var(--dim)}
  .error{background:#3a1515} .error .k{color:var(--red)} .info .k{color:#58a6ff}
@@ -192,7 +193,7 @@ PAGE = r"""<!DOCTYPE html>
 </header>
 <main>
   <div class="opts">
-    <label><input type="checkbox" id="showHeard" checked> show what the wake detector hears</label>
+    <label><input type="checkbox" id="showHeard"> show what the wake detector hears</label>
     <label><input type="checkbox" id="showSent"> show streamed sentences</label>
     <label><input type="checkbox" id="autoscroll" checked> newest on top</label>
     <button id="clear" style="padding:2px 8px">clear view</button>
@@ -202,7 +203,7 @@ PAGE = r"""<!DOCTYPE html>
 <script>
 const $=id=>document.getElementById(id), log=$('log');
 const LABEL={wake_heard:'heard',wake:'wake',record:'audio',no_speech:'no speech',transcript:'you said',
-  llm_sentence:'sentence',response:'jarvis',rag:'knowledge',error:'error',info:'info'};
+  llm_sentence:'sentence',response:'jarvis',rag:'knowledge',listening:'ready',error:'error',info:'info'};
 const MAXLVL=6000;
 function pct(v){return Math.min(100,Math.sqrt(Math.max(0,v)/MAXLVL)*100)+'%'}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}

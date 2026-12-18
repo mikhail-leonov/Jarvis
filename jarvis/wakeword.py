@@ -16,9 +16,10 @@ SetLogLevel(-1)
 
 # A one-word wake phrase in a tiny grammar makes Vosk force any similar sound into it.
 # These common words give other speech somewhere else to land, so it doesn't trigger.
-DECOYS = ("the a is it this that what where when how hi hey okay yes no stop "
-          "service nervous harvest charges jars carve large garbage marvel travis davis "
-          "chavez john charles jazz jealous serious seriously gorgeous").split()
+DECOYS = ("the a is it this that what where when how who why hi hey okay yes no stop "
+          "thanks please one two three").split()
+# (Only words that sound clearly different from "jarvis": similar ones such as "jars" or
+# "carve" would steal the real wake word.)
 
 
 class WakeWordDetector:
