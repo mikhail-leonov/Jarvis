@@ -90,6 +90,13 @@ class SpeechQueue:
             self._idle.clear()
         self.texts.put(text)
 
+    def say_wav(self, data: bytes):
+        """Queues audio that is already synthesized (e.g. a cached "Hmm...")."""
+        with self._lock:
+            self._pending += 1
+            self._idle.clear()
+        self.audio.put(data)
+
     def wait(self):
         self._idle.wait()
 

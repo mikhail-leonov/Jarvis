@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import logging
 import queue
+import random
 import re
 import signal
 import sys
@@ -43,6 +44,13 @@ class Jarvis:
         self.llm = OllamaChat(cfg.llm)
         self.mic = Microphone(cfg.audio.input_device, cfg.audio.input_rate, cfg.audio.mic_gain)
         self.stop_phrases = {p.lower() for p in cfg.assistant.stop_phrases}
+        # Short "let me think" phrases, synthesized once in the background so they play instantly.
+        self.fillers: list[bytes] = []
+        self._last_filler = -1
+        texts = list(cfg.assistant.get("fillers", [])) if cfg.assistant.get("use_fillers", True) else []
+        if texts:
+            threading.Thread(target=self._prepare_fillers, args=(texts,), daemon=True,
+                             name="fillers").start()
 
     # -- helpers ---------------------------------------------------------------
     def inject(self, kind: str, text: str = ""):
@@ -60,6 +68,23 @@ class Jarvis:
         self.speech.say(text)
         self.speech.wait()
         self.mic.unmute()
+
+    def _prepare_fillers(self, texts):
+        for t in texts:
+            try:
+                self.fillers.append(self.speech.tts.synthesize(t))
+            except Exception as exc:
+                log.warning("Could not prepare filler %r: %s", t, exc)
+        log.debug("%d filler phrases ready", len(self.fillers))
+
+    def _say_filler(self):
+        """Fills the silence while speech-to-text and the LLM work."""
+        if not self.fillers:
+            return
+        choices = [i for i in range(len(self.fillers)) if i != self._last_filler] or [0]
+        i = random.choice(choices)
+        self._last_filler = i
+        self.speech.say_wav(self.fillers[i])
 
     def _beep(self, rising=True):
         if self.cfg.wakeword.beep:
@@ -127,14 +152,14 @@ class Jarvis:
                  file=name)
 
         self._state("transcribing")
-        self.mic.mute()
+        self.mic.mute()  # stays muted through the filler and the answer
+        self._say_filler()
         t0 = time.time()
         try:
             text = self.stt.transcribe(audio)
         except Exception as exc:
             bus.emit("error", f"speech-to-text: {exc}")
             text = ""
-        self.mic.unmute()
         bus.emit("transcript", text or "<nothing recognised>", seconds=time.time() - t0, file=name)
 
         if not text or len(text) < 2:

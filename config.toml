@@ -77,6 +77,9 @@ espeak_voice = "en-gb"
 
 [assistant]
 greeting = "Jarvis online."
+# Said right after you finish talking, while Jarvis transcribes and thinks (one at random)
+use_fillers = true
+fillers = ["Let me think...", "Hmm...", "Ehhh...", "Thinking...", "One moment...", "Hmm, let me see...", "Good question..."]
 # Phrases that end a session politely (Jarvis goes back to waiting)
 stop_phrases = ["stop", "cancel", "never mind", "nevermind", "that's all"]
 log_level = "INFO"
