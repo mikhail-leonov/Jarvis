@@ -127,7 +127,7 @@ Settings are in the `[debug]` section of `config.toml`. The page has no password
 
 ## Voice
 
-Jarvis speaks with a calm, refined British male voice in the style of a movie AI butler: the Piper `en_GB-semaine-medium` voice, speaker `obadiah`, a little faster and deeper, with a light AI-style reverb. It's a similar style, not the film actor's voice. Tune it in `[tts]` in `config.toml`: `length_scale` (speed), `pitch` (lower = deeper), `effect` (0 = off). Other voices are listed there too.
+Jarvis speaks with the Piper `en_GB-alan-medium` British male voice. Tune it in `[tts]` in `config.toml`: `length_scale` (speed), `pitch` (lower = deeper) and `effect` (light reverb, 0 = off). Other voices are listed there too.
 
 ## Knowledge base (tiny RAG)
 

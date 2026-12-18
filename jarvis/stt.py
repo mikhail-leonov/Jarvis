@@ -35,7 +35,9 @@ class WhisperSTT:
             vad_filter=True,
             condition_on_previous_text=False,
         )
-        return " ".join(s.text.strip() for s in segments).strip()
+        # Drop segments Whisper itself thinks are not speech (noise it turned into words)
+        return " ".join(s.text.strip() for s in segments
+                        if not (s.no_speech_prob > 0.6 and s.avg_logprob < -0.8)).strip()
 
 
 class VoskSTT:

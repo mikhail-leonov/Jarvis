@@ -28,6 +28,17 @@ log = logging.getLogger("jarvis")
 RESET_PATTERNS = re.compile(r"\b(new conversation|forget (everything|that|it)|start over|reset)\b", re.I)
 
 
+# Phrases Whisper is known to invent from silence or noise
+_HALLUCINATIONS = {"you", "thank you", "thanks", "thank you for watching", "thanks for watching",
+                   "bye", "okay", "ok", "so", "uh", "um", "hmm", "mm", "oh", "ah", "the", "i",
+                   "please subscribe", "subtitles by the amaraorg community"}
+
+
+def is_noise(text: str) -> bool:
+    words = re.findall(r"[a-z']+", (text or "").lower())
+    return not words or " ".join(words) in _HALLUCINATIONS or (len(words) == 1 and len(words[0]) < 3)
+
+
 class Jarvis:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -194,35 +205,38 @@ class Jarvis:
         rcfg = self.cfg.recorder
         if follow_up:
             rcfg = type(rcfg)(rcfg)
-            rcfg["start_timeout"] = float(self.cfg.assistant.get("follow_up_seconds", 6))
+            rcfg["start_timeout"] = float(self.cfg.assistant.get("follow_up_seconds", 0))
         audio = record_command(self.mic, self.wake.noise_floor, rcfg)
         if audio is None:
-            self._beep(rising=False)
-            return False
+            return False  # nothing said: quietly go back to waiting (no extra beep)
         name = self._save_recording(audio)
         bus.emit("record", f"captured {len(audio) / 16000:.1f} s of speech", seconds=time.time() - t0,
                  file=name)
 
         self._state("transcribing")
-        self.mic.mute()  # stays muted through the filler and the answer
-        self._say_filler()
+        self.mic.mute()  # stays muted through the answer
         t0 = time.time()
         try:
             text = self.stt.transcribe(audio)
         except Exception as exc:
             bus.emit("error", f"speech-to-text: {exc}")
             text = ""
-        bus.emit("transcript", text or "<nothing recognised>", seconds=time.time() - t0, file=name)
-
-        if not text or len(text) < 2:
-            self.say_and_wait("Sorry, I didn't catch that.")
+        if is_noise(text):
+            # Background noise, a click, or Whisper "hearing" words in silence: ignore it
+            # silently instead of answering something nobody said.
+            bus.emit("no_speech", f"ignored: no real words recognised ({text!r})", file=name)
+            self.mic.unmute()
             return False
+        bus.emit("transcript", text, seconds=time.time() - t0, file=name)
+        normalized = re.sub(r"[^\w\s']", "", text.lower()).strip()
+        if normalized not in self.stop_phrases and not RESET_PATTERNS.search(normalized):
+            self._say_filler()  # "Hmm..." only for a real question, while the LLM thinks
         return self.handle(text)
 
     def conversation(self, answered: bool):
         """After an answer, keep listening for a follow-up question (no wake word needed)
         until you stop talking for follow_up_seconds."""
-        if float(self.cfg.assistant.get("follow_up_seconds", 6)) <= 0:
+        if float(self.cfg.assistant.get("follow_up_seconds", 0)) <= 0:
             return
         while answered and not self.stop_event.is_set():
             answered = self.listen_and_handle(follow_up=True)

@@ -19,7 +19,7 @@ mic_gain = 1.0
 phrase = "jarvis"
 # Small Vosk model used only for spotting the wake phrase (fully offline)
 vosk_model = "models/vosk-model-small-en-us-0.15"
-# Play a short beep when the wake phrase is heard
+# Play one short beep when the wake phrase is heard (the only beep Jarvis makes)
 beep = true
 
 [recorder]
@@ -75,27 +75,27 @@ in a few words instead of giving it. Current date and time: {now}."""
 [tts]
 # "piper" (natural voice) or "espeak" (robotic, very light)
 engine = "piper"
-# A calm, refined British (RP) male voice, in the style of a movie AI butler.
-# Downloaded automatically at startup if missing. Other British male voices to try:
-#   models/piper/en_GB-alan-medium.onnx                  (piper_speaker = "")
-#   models/piper/en_GB-northern_english_male-medium.onnx (piper_speaker = "")
-piper_voice = "models/piper/en_GB-semaine-medium.onnx"
+# British male voice (the original Jarvis voice). Downloaded automatically if missing.
+# Other voices to try:
+#   models/piper/en_GB-semaine-medium.onnx  with piper_speaker = "obadiah" (calm RP male)
+#   models/piper/en_GB-northern_english_male-medium.onnx
+piper_voice = "models/piper/en_GB-alan-medium.onnx"
 # Semaine has 4 speakers: obadiah (calm, low male), spike (male, sharper),
 # prudence and poppy (female). Leave empty for single-speaker voices.
-piper_speaker = "obadiah"
+piper_speaker = ""
 # 1.0 = normal; >1 slower, <1 faster (obadiah speaks slowly by default)
-length_scale = 0.9
+length_scale = 1.0
 # <1 = deeper voice (0.93 = about one semitone lower), 1.0 = unchanged
-pitch = 0.95
+pitch = 1.0
 # Light "AI assistant" reverb/doubling: 0 = off, 0.3 = subtle, 0.6 = strong
-effect = 0.3
+effect = 0.0
 espeak_voice = "en-gb"
 
 [assistant]
 greeting = "Jarvis online."
-# After an answer, keep listening this many seconds for a follow-up question, with no
-# wake word needed (you hear a beep). 0 = always say "Jarvis" first.
-follow_up_seconds = 6
+# After an answer, keep listening this many seconds for a follow-up question without the
+# wake word. 0 (default) = off: say "Jarvis" before every question.
+follow_up_seconds = 0
 # Said right after you finish talking, while Jarvis transcribes and thinks (one at random)
 use_fillers = true
 fillers = ["Let me think...", "Hmm...", "Ehhh...", "Thinking...", "One moment...", "Hmm, let me see...", "Good question..."]
