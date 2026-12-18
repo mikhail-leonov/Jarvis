@@ -1,6 +1,6 @@
 # Jarvis — offline voice assistant for Raspberry Pi
 
-Say **"Listen Jarvis"** → beep → ask your question → Jarvis answers out loud.
+Say **"Jarvis"** → beep → ask your question → Jarvis answers out loud.
 Everything runs locally on the Pi. It needs the internet only once, during install.
 
 ```
@@ -28,7 +28,7 @@ chmod +x install.sh run.sh
 `install.sh` is safe to run again at any time. Each step checks first and skips work that's already done:
 
 1. Checks that the OS is 64-bit and the Pi is online, and detects the Pi model and RAM
-2. Picks models to fit the hardware. On a **Pi 4** it uses the `qwen2.5:0.5b` LLM and `tiny.en` speech-to-text; on a **Pi 5** it uses `qwen2.5:1.5b` and `base.en`. The choices are saved to `config.toml`.
+2. Picks models to fit the hardware. On a **Pi 4** it uses the `qwen2.5:0.5b` LLM and `tiny.en` speech-to-text; on a **Pi 5** it uses `qwen2.5:1.5b` and `base.en`. The choices are saved to `config.local.toml`, together with the microphone and speaker it found. That file overrides `config.toml` and isn't in the zip, so copying a new version over the folder keeps your settings.
 3. Installs any missing apt packages (PortAudio, ALSA tools, eSpeak NG and so on)
 4. Adds your user to the `audio` group
 5. Increases swap to 2 GB on boards with less than 6 GB of RAM
@@ -100,7 +100,7 @@ Buttons: **Simulate wake** skips the wake word and starts recording. **Ask** sen
 ```
 Example `./run.sh debug` output:
 ```
-17:09:05.578 🔔 WAKE     wake phrase detected: "listen jarvis"
+17:09:05.578 🔔 WAKE     wake phrase detected: "jarvis"
 17:09:08.493 🎙  audio   captured 2.7 s of speech  (2.86s)  [cmd-20261217-170908.wav]
 17:09:09.120 📝 YOU      What time is it?  (0.63s)
 17:09:10.750 🤖 JARVIS   It is a quarter past five.  (1.62s)
@@ -124,10 +124,18 @@ Settings are in the `[debug]` section of `config.toml`. The page has no password
 * **Voice**: any Piper voice from https://huggingface.co/rhasspy/piper-voices. Put the `.onnx` file and its `.onnx.json` file in `models/piper/` and set `[tts] piper_voice`.
 * **Audio devices**: `[audio] input_device`, `output_device`, `mic_gain`
 
+## Startup checks
+
+Every time Jarvis starts (by hand or at boot), it first checks that:
+* the **C270 webcam microphone** and the **Waveshare USB speaker** are plugged in. It waits up to 60 seconds for them, then stops with a message naming the missing device and the devices it did see. The autostart service tries again every few seconds.
+* every model is on the Pi: the Vosk wake-word model, the Whisper speech-to-text model, the Piper voice and the Ollama LLM. Anything missing is downloaded automatically, with progress in the log. This needs internet only the first time.
+
+The models (about 600 MB) aren't in the zip; they're downloaded onto the Pi into the `models` folder and into Ollama.
+
 ## Troubleshooting
 * **The wake phrase isn't detected**: run `scripts/test_mic.py`. If the speech peak is low, raise `mic_gain` (try 2–4). Speak the phrase clearly, as two words.
 * **Recording cuts off early or never stops**: adjust `[recorder] end_silence`, `energy_ratio` or `min_energy`.
-* **No sound**: run `aplay -l`, then set `output_device`, for example `plughw:CARD=Headphones,DEV=0`. For HDMI audio, the monitor must be on.
+* **No sound / `aplay: audio open error: Unknown error 524`**: Jarvis is playing to HDMI with no monitor on. Plug in a USB speaker (picked automatically) or run `aplay -l` and set `output_device`, for example `plughw:CARD=Headphones,DEV=0`.
 * **"Invalid sample rate"**: set `[audio] input_rate` to `48000` or `44100`.
 * **Slow answers**: use a smaller LLM, or `tiny.en` for speech-to-text. The first answer after boot is slower while the model loads.
 * **Pi 4 is slow to answer**: keep `qwen2.5:0.5b` and `tiny.en`, and use a heatsink or fan. The CPU throttles when it gets hot.
@@ -136,7 +144,7 @@ Settings are in the `[debug]` section of `config.toml`. The page has no password
 ## Project layout
 ```
 jarvis/assistant.py   main loop (wake → record → STT → LLM → TTS)
-jarvis/wakeword.py    "Listen Jarvis" detection
+jarvis/wakeword.py    "Jarvis" wake-word detection
 jarvis/recorder.py    voice-activity recording
 jarvis/stt.py         faster-whisper / Vosk
 jarvis/llm.py         Ollama client with streaming + history
@@ -148,4 +156,3 @@ install.sh            installer (idempotent) + autostart registration
 run.sh                single-instance launcher used by autostart
 systemd/jarvis.service, config.toml
 ```
-"# Jarvis" 

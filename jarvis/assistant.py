@@ -6,9 +6,12 @@ import logging
 import queue
 import re
 import signal
+import sys
 import threading
 import time
 from datetime import datetime
+
+import requests
 
 from .audio import Microphone, Speaker, pcm_to_wav_bytes
 from .config import load_config, resolve_path
@@ -209,6 +212,15 @@ def main():
     bus.configure(verbose=verbose,
                   jsonl=resolve_path(dbg.get("conversation_log", "logs/conversations.jsonl"))
                   if dbg.get("log_conversations", True) else None)
+
+    from .preflight import PreflightError, run_all
+
+    try:
+        run_all(cfg, devices=not args.text)
+    except (PreflightError, requests.RequestException, OSError) as exc:
+        bus.emit("error", f"startup check failed: {exc}")
+        log.error("Startup check failed: %s", exc)
+        sys.exit(1)
 
     if args.text:
         speech = SpeechQueue(create_tts(cfg.tts), Speaker(cfg.audio.output_device))

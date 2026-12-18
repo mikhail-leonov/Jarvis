@@ -1,11 +1,14 @@
 # Jarvis voice assistant configuration
+# install.sh saves this Pi's own choices (models, mic, speaker) in config.local.toml,
+# which overrides this file and survives copying a new version over the folder.
 # Paths are relative to the project folder unless absolute.
 
 [audio]
-# Microphone: leave empty for the system default, or use a device index / name
+# Microphone: the C270 webcam (install.sh sets this). Empty = system default, or a device index / name
 # fragment from:  .venv/bin/python scripts/list_devices.py
-input_device = ""
-# Speaker for `aplay`: empty = default. Example: "plughw:CARD=Headphones,DEV=0"
+input_device = "C270"
+# Speaker for `aplay`. Empty = auto: a USB speaker if one is plugged in, else the
+# 3.5 mm jack, else the system default (HDMI). Example: "plughw:CARD=Headphones,DEV=0"
 output_device = ""
 # Native mic sample rate. 0 = auto (device default). Audio is resampled to 16 kHz internally.
 input_rate = 0
@@ -13,7 +16,7 @@ input_rate = 0
 mic_gain = 1.0
 
 [wakeword]
-phrase = "listen jarvis"
+phrase = "jarvis"
 # Small Vosk model used only for spotting the wake phrase (fully offline)
 vosk_model = "models/vosk-model-small-en-us-0.15"
 # Play a short beep when the wake phrase is heard
@@ -22,8 +25,13 @@ beep = true
 [recorder]
 # Seconds to wait for you to start talking after the wake phrase
 start_timeout = 5.0
+# Ignore this much audio right after the wake phrase (the end of "jarvis" itself)
+settle_seconds = 0.4
 # Silence (seconds) that ends the command
-end_silence = 1.0
+end_silence = 0.8
+# After you start talking, a level below this fraction of your speaking level counts as
+# silence. Raise it (e.g. 0.5) if recordings run to max_seconds; lower it if your words get cut.
+end_ratio = 0.35
 # Hard limit for one command
 max_seconds = 15.0
 # Speech is detected when the level is this many times above the background noise

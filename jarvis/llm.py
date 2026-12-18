@@ -34,9 +34,17 @@ class OllamaChat:
         while True:
             try:
                 tags = requests.get(f"{self.url}/api/tags", timeout=5).json()
-                names = {m["name"] for m in tags.get("models", [])}
+                models = tags.get("models", [])
+                names = {m["name"] for m in models}
                 if self.model not in names and f"{self.model}:latest" not in names:
-                    log.warning("Model %s not found in Ollama; run: ollama pull %s", self.model, self.model)
+                    if not models:
+                        log.warning("No models in Ollama; run: ollama pull %s", self.model)
+                        return
+                    # Use the smallest installed model instead of failing every question.
+                    fallback = min(models, key=lambda m: m.get("size", 0))["name"]
+                    log.warning("Model %s isn't installed in Ollama; using %s instead "
+                                "(to get it: ollama pull %s)", self.model, fallback, self.model)
+                    self.model = fallback
                 return
             except requests.RequestException:
                 if time.time() > deadline:

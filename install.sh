@@ -48,8 +48,43 @@ ok()   { printf '    \033[32m✓ %s\033[0m\n' "$*"; }
 skip() { printf '    \033[90m• %s (already done)\033[0m\n' "$*"; }
 warn() { printf '    \033[33m! %s\033[0m\n' "$*"; }
 die()  { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
-cfg_get() { grep -E "^$1 *=" config.toml | head -1 | sed -E 's/^[^=]*= *"?([^"]*)"?.*/\1/'; }
-cfg_set() { sed -i -E "s|^($1 *= *).*|\1\"$2\"|" config.toml; }
+# This Pi's own settings go to config.local.toml (kept when you copy a new version over).
+LOCAL_CFG="config.local.toml"
+cfg_get() {  # cfg_get section key  -> value from config.local.toml, else config.toml
+  python3 - "$1" "$2" "$LOCAL_CFG" <<'PY'
+import sys, tomllib, pathlib
+sec, key, local = sys.argv[1:]
+for f in (local, "config.toml"):
+    p = pathlib.Path(f)
+    if p.exists():
+        v = tomllib.loads(p.read_text()).get(sec, {}).get(key)
+        if v is not None:
+            print(v); break
+PY
+}
+cfg_has_local() { [[ -n "$(python3 - "$1" "$2" "$LOCAL_CFG" <<'PY'
+import sys, tomllib, pathlib
+sec, key, local = sys.argv[1:]
+p = pathlib.Path(local)
+print(tomllib.loads(p.read_text()).get(sec, {}).get(key, "") if p.exists() else "")
+PY
+)" ]]; }
+cfg_set() {  # cfg_set section key value  -> saved in config.local.toml
+  python3 - "$1" "$2" "$3" "$LOCAL_CFG" <<'PY'
+import sys, json, tomllib, pathlib
+sec, key, val, local = sys.argv[1:]
+p = pathlib.Path(local)
+data = tomllib.loads(p.read_text()) if p.exists() else {}
+data.setdefault(sec, {})[key] = val
+out = ["# Settings for this Pi, written by install.sh. They override config.toml",
+       "# and are kept when you copy a new version of the project over this folder.", ""]
+for s, kv in data.items():
+    out.append(f"[{s}]")
+    out += [f"{k} = {json.dumps(v)}" for k, v in kv.items()]
+    out.append("")
+p.write_text("\n".join(out))
+PY
+}
 
 # ---------- 0. sanity checks -------------------------------------------------
 step "Checking system"
@@ -70,7 +105,7 @@ mkdir -p "$STATE_DIR" models/piper models/whisper logs
 
 # ---------- 1. choose models for this hardware (first run only) -------------
 step "Choosing models for this hardware"
-if [[ ! -f "$STATE_DIR/models-chosen" || -n "${LLM_MODEL:-}" || -n "${WHISPER_MODEL:-}" ]]; then
+if ! cfg_has_local llm model || ! cfg_has_local stt whisper_model || [[ -n "${LLM_MODEL:-}" || -n "${WHISPER_MODEL:-}" ]]; then
   if [[ -z "${LLM_MODEL:-}" ]]; then
     if (( RAM_MB >= 3500 )); then LLM_MODEL="qwen2.5:1.5b"; else LLM_MODEL="qwen2.5:0.5b"; fi
     # Pi 4 CPU is ~2-3x slower than Pi 5: prefer the smallest model for snappy answers
@@ -79,15 +114,14 @@ if [[ ! -f "$STATE_DIR/models-chosen" || -n "${LLM_MODEL:-}" || -n "${WHISPER_MO
   if [[ -z "${WHISPER_MODEL:-}" ]]; then
     [[ "$PI_MODEL" == *"Pi 5"* ]] && WHISPER_MODEL="base.en" || WHISPER_MODEL="tiny.en"
   fi
-  cfg_set model "$LLM_MODEL"
-  cfg_set whisper_model "$WHISPER_MODEL"
-  touch "$STATE_DIR/models-chosen"
-  ok "LLM: $LLM_MODEL   speech-to-text: $WHISPER_MODEL   (saved to config.toml)"
+  cfg_set llm model "$LLM_MODEL"
+  cfg_set stt whisper_model "$WHISPER_MODEL"
+  ok "LLM: $LLM_MODEL   speech-to-text: $WHISPER_MODEL   (saved to $LOCAL_CFG)"
 else
-  skip "Using config.toml: LLM $(cfg_get model), STT $(cfg_get whisper_model)"
+  skip "Using $LOCAL_CFG: LLM $(cfg_get llm model), STT $(cfg_get stt whisper_model)"
 fi
-LLM_MODEL="$(cfg_get model)"
-WHISPER_MODEL="$(cfg_get whisper_model)"
+LLM_MODEL="$(cfg_get llm model)"
+WHISPER_MODEL="$(cfg_get stt whisper_model)"
 
 # ---------- 2. system packages ----------------------------------------------
 step "System packages"
@@ -111,6 +145,34 @@ if id -nG "$USER" | grep -qw audio; then
   skip "$USER is in group 'audio'"
 else
   sudo usermod -aG audio "$USER"; NEED_REBOOT=1; ok "Added $USER to group 'audio'"
+fi
+
+# ---------- 3b. microphone (C270) and speaker (Waveshare USB) ------------------
+step "Audio devices"
+# Microphone: the C270 webcam. The Waveshare card has its own mic too, so pin the C270.
+if arecord -l 2>/dev/null | grep -Eqi "C270|0x825"; then
+  cfg_set audio input_device "C270"
+  MIC_CARD="$(arecord -l | grep -Ei "C270|0x825" | head -1 | sed -E 's/^card [0-9]+: ([^ ]+) .*/\1/' || true)"
+  amixer -c "$MIC_CARD" scontrols 2>/dev/null | sed -E "s/.*'([^']+)'.*/\1/" | while read -r c; do
+    amixer -q -c "$MIC_CARD" sset "$c" 100% cap 2>/dev/null || true
+  done
+  ok "Microphone: C270 webcam (card $MIC_CARD), capture volume 100%"
+else
+  warn "C270 microphone not found (arecord -l). Plug it in and run ./install.sh again."
+fi
+# Speaker: the first USB playback card (the C270 has no speaker, so this is the Waveshare).
+SPK_CARD="$(aplay -l 2>/dev/null | grep -i '^card .*usb' | grep -Evi 'hdmi|C270|0x825|webcam' | head -1 | sed -E 's/^card [0-9]+: ([^ ]+) .*/\1/' || true)"
+if [[ -n "$SPK_CARD" ]]; then
+  cfg_set audio output_device "plughw:CARD=$SPK_CARD,DEV=0"
+  amixer -c "$SPK_CARD" scontrols 2>/dev/null | sed -E "s/.*'([^']+)'.*/\1/" | while read -r c; do
+    amixer -q -c "$SPK_CARD" sset "$c" 90% unmute 2>/dev/null || true
+  done
+  sudo alsactl store 2>/dev/null || true
+  ok "Speaker: USB card $SPK_CARD, volume 90% (saved)"
+  speaker-test -D "plughw:CARD=$SPK_CARD,DEV=0" -c 2 -t sine -f 660 -l 1 -p 1 >/dev/null 2>&1 \
+    && ok "Played a test tone through the speaker" || warn "Test tone failed on $SPK_CARD"
+else
+  warn "USB speaker not found (aplay -l). Plug in the Waveshare card and run ./install.sh again."
 fi
 
 # ---------- 4. swap (low-RAM boards) -----------------------------------------
@@ -236,7 +298,7 @@ cat <<EOF
   Status / stop:       ./run.sh status | ./run.sh stop
   Service logs:        journalctl --user -u $SERVICE_NAME -f
 
-  Jarvis starts automatically at every boot. Say "Listen Jarvis", wait for the beep, then ask.
+  Jarvis starts automatically at every boot. Say "Jarvis", wait for the beep, then ask.
 EOF
 if (( NEED_REBOOT )); then
   printf '\n\033[33m  Reboot once now so the new audio permissions apply:  sudo reboot\033[0m\n'

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
@@ -13,20 +14,29 @@ log = logging.getLogger("jarvis.wake")
 SetLogLevel(-1)
 
 
+# A one-word wake phrase in a tiny grammar makes Vosk force any similar sound into it.
+# These common words give other speech somewhere else to land, so it doesn't trigger.
+DECOYS = ("the a is it this that what where when how hi hey okay yes no stop "
+          "service nervous harvest charges jars carve large garbage marvel travis davis "
+          "chavez john charles jazz jealous serious seriously gorgeous").split()
+
+
 class WakeWordDetector:
-    def __init__(self, model_path, phrase: str = "listen jarvis"):
-        self.phrase = phrase.lower().strip()
+    def __init__(self, model_path, phrase: str = "jarvis"):
+        self.phrase = " ".join(phrase.lower().split())
         words = self.phrase.split()
         # Restricting the vocabulary makes recognition fast and robust on a Pi.
-        # Single words + [unk] stop the recognizer from forcing every sound into the phrase.
-        grammar = [self.phrase, *words, "[unk]"]
+        # Single words + decoys + [unk] stop the recognizer from forcing every sound into the phrase.
+        decoys = [w for w in DECOYS if w not in words]
+        grammar = [self.phrase, *words, *decoys, "[unk]"]
+        self._pattern = re.compile(rf"(?<![\w']){re.escape(self.phrase)}(?![\w'])")
         log.info("Loading wake-word model %s", model_path)
         self.model = Model(str(model_path))
         self.rec = KaldiRecognizer(self.model, TARGET_RATE, json.dumps(grammar))
         self.noise_floor = 200.0
 
     def _matches(self, text: str) -> bool:
-        return self.phrase in " ".join(text.lower().split())
+        return bool(self._pattern.search(" ".join(text.lower().split())))
 
     def wait(self, mic: Microphone, stop_event=None, interrupt=None, threshold_fn=None) -> str | None:
         """Block until the wake phrase is heard.
@@ -35,6 +45,7 @@ class WakeWordDetector:
         debug page) or None if stop_event was set.
         """
         self.rec.Reset()
+        mic.flush()  # don't let audio from before (e.g. the end of a command) trigger it
         last_heard = ""
         n = 0
         while not (stop_event and stop_event.is_set()):

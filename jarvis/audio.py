@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import logging
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -141,14 +142,44 @@ def pcm_to_wav_bytes(pcm: np.ndarray, rate: int) -> bytes:
     return buf.getvalue()
 
 
+def list_playback_cards() -> list[tuple[str, str]]:
+    """(card id, description) for each card in `aplay -l`."""
+    try:
+        out = subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    cards, seen = [], set()
+    for m in re.finditer(r"^card \d+: (\S+) \[([^\]]*)\]", out, re.M):
+        if m.group(1) not in seen:
+            seen.add(m.group(1))
+            cards.append((m.group(1), m.group(2)))
+    return cards
+
+
+def pick_output_device() -> str:
+    """With output_device empty, prefer a USB speaker, then the 3.5 mm jack, over HDMI.
+    (The Pi's default is HDMI, which fails with "Unknown error 524" when no monitor is on.)"""
+    cards = list_playback_cards()
+    for want in ("usb", "headphones"):
+        for card, desc in cards:
+            if want in f"{card} {desc}".lower() and "hdmi" not in card.lower():
+                return f"plughw:CARD={card},DEV=0"
+    return ""
+
+
 class Speaker:
     """Plays WAV data through `aplay` (works with ALSA, PulseAudio and PipeWire)."""
+
+    _warned = False
 
     def __init__(self, device: str = ""):
         self.device = device or ""
         self._aplay = shutil.which("aplay")
         if not self._aplay:
             log.warning("aplay not found; install alsa-utils. Falling back to sounddevice.")
+        elif not self.device:
+            self.device = pick_output_device()
+        log.info("Speaker: %s", self.device or "system default")
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
 
@@ -161,9 +192,16 @@ class Speaker:
                 self._proc = subprocess.Popen(cmd + ["-"], stdin=subprocess.PIPE)
             try:
                 self._proc.communicate(data)
+                code = self._proc.returncode
             finally:
                 with self._lock:
                     self._proc = None
+            if code not in (0, None, -15) and not Speaker._warned:
+                Speaker._warned = True
+                cards = ", ".join(c for c, _ in list_playback_cards()) or "none found"
+                log.warning("aplay failed on %s (playback cards: %s). Set [audio] output_device "
+                            "in config.toml, e.g. \"plughw:CARD=<card>,DEV=0\". Error 524 means "
+                            "HDMI with no monitor on.", self.device or "the default device", cards)
         else:
             with wave.open(io.BytesIO(data)) as wf:
                 pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
