@@ -19,23 +19,23 @@ mic_gain = 1.0
 phrase = "jarvis"
 # Small Vosk model used only for spotting the wake phrase (fully offline)
 vosk_model = "models/vosk-model-small-en-us-0.15"
-# Play one short beep when the wake phrase is heard (the only beep Jarvis makes)
-beep = true
+# Play a short beep when the wake phrase is heard (off: Jarvis just starts listening)
+beep = false
 
 [recorder]
 # Seconds to wait for you to start talking after the wake phrase
 start_timeout = 5.0
 # Ignore this much audio right after the wake phrase (the end of "jarvis" itself)
-settle_seconds = 0.4
+settle_seconds = 0.15
 # Silence (seconds) that ends the command
-end_silence = 0.8
+end_silence = 1.0
 # After you start talking, a level below this fraction of your speaking level counts as
 # silence. Raise it (e.g. 0.5) if recordings run to max_seconds; lower it if your words get cut.
 end_ratio = 0.35
 # Hard limit for one command
 max_seconds = 15.0
 # Speech is detected when the level is this many times above the background noise
-energy_ratio = 3.0
+energy_ratio = 2.0
 # Absolute minimum RMS level counted as speech (int16 scale)
 min_energy = 300
 

@@ -28,6 +28,17 @@ her them can could would should will shall may might must please tell say know l
 there here any some much many s t q jarvis hey okay""".split())
 
 
+# For Q/A questions keep who/what/where/you/your...: "who are you" and "who made you"
+# must stay different questions. Only filler words are dropped.
+QA_STOPWORDS = set("""a an the is are was were be am do does did of to in on at for and or
+please jarvis hey okay s t can could would tell me""".split())
+
+
+def qa_tokenize(text: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]+", text.lower().replace("colour", "color"))
+    return {_stem(w) for w in words if w not in QA_STOPWORDS}
+
+
 def _stem(w: str) -> str:
     for suf in ("ing", "ed", "es", "s"):
         if len(w) > len(suf) + 2 and w.endswith(suf):
@@ -70,6 +81,16 @@ class VectorIndex:
             self.db.execute("DELETE FROM meta")
         self.db.commit()
 
+    def check(self) -> None:
+        """Raises if the database file is damaged or the two tables disagree."""
+        if self.db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise RuntimeError("database integrity check failed")
+        if self.dim:
+            n_items = self.db.execute("SELECT count(*) FROM items").fetchone()[0]
+            n_vecs = self.db.execute("SELECT count(*) FROM vec_items").fetchone()[0]
+            if n_items != n_vecs:
+                raise RuntimeError(f"{n_items} entries but {n_vecs} vectors")
+
     def embed(self, texts: list[str]) -> list[list[float]]:
         import requests
 
@@ -111,7 +132,7 @@ class VectorIndex:
             "SELECT items.key, vec_items.distance FROM vec_items JOIN items ON items.id = vec_items.rowid "
             "WHERE vec_items.embedding MATCH ? AND k = ? ORDER BY vec_items.distance",
             (self._ser(vec), k)).fetchall()
-        return [(key, 1.0 - dist) for key, dist in rows]
+        return [(key, 1.0 - dist) for key, dist in rows if dist is not None]
 
 
 def _key(text: str) -> str:
@@ -140,12 +161,25 @@ class KnowledgeBase:
         self.vectors: VectorIndex | None = None
         self._vec_error = ""
         if cfg.get("vector_db", True) and ollama_url:
-            try:
-                self.vectors = VectorIndex(folder / ".vectors.db", ollama_url,
-                                           cfg.get("embed_model", "all-minilm"))
-            except Exception as exc:
-                self._vec_error = str(exc)
-                log.warning("Vector DB unavailable (%s); using key-word search", exc)
+            db_path = folder / ".vectors.db"
+            for attempt in (1, 2):
+                try:
+                    self.vectors = VectorIndex(db_path, ollama_url, cfg.get("embed_model", "all-minilm"))
+                    self.vectors.check()
+                    break
+                except ImportError as exc:
+                    self._vec_error = str(exc)
+                    log.warning("Vector DB unavailable (%s); using key-word search", exc)
+                    break
+                except Exception as exc:
+                    self.vectors = None
+                    if attempt == 1 and db_path.exists():
+                        # damaged database (e.g. power cut): delete it, it is rebuilt from the files
+                        log.warning("Vector DB damaged (%s); rebuilding it from the knowledge files", exc)
+                        db_path.unlink(missing_ok=True)
+                        continue
+                    self._vec_error = str(exc)
+                    log.warning("Vector DB unavailable (%s); using key-word search", exc)
         self.reload(force=True)
 
     @property
@@ -176,8 +210,8 @@ class KnowledgeBase:
                         # question + answer is given to the LLM.
                         facts.append({"text": f"Q: {questions[0]}\nA: {answer}", "file": p.name,
                                       "answer": answer, "embed": questions,
-                                      "questions": [set(tokenize(q)) for q in questions],
-                                      "tokens": Counter(tokenize(" ".join(questions)))})
+                                      "questions": [qa_tokenize(q) for q in questions],
+                                      "tokens": Counter(sorted(set().union(*(qa_tokenize(q) for q in questions))))})
                     else:
                         facts.append({"text": text, "file": p.name, "answer": None, "embed": [text], "questions": None,
                                       "tokens": Counter(tokenize(text))})
@@ -198,16 +232,36 @@ class KnowledgeBase:
                     log.warning("Vector DB sync failed (%s); using key-word search for now", exc)
                     return  # retry on the next search
             self._mtimes = mtimes
-            log.info("Knowledge base: %d entries from %d file(s), %s search", n, len(files), self.mode)
+            log.info("Knowledge base: %d entries from %d file(s) (%s), %s search", n, len(files),
+                     ", ".join(p.name for p in files) or "none", self.mode)
+            for f in facts:
+                log.info("  • %s", f["text"].replace("\n", "  ")[:120])
 
     # -- search ------------------------------------------------------------------
-    def _keyword_ok(self, f: dict, q: set, min_overlap: float, qa_overlap: float) -> bool:
-        if not q & f["tokens"].keys():
-            return False
+    def _keyword_ok(self, f: dict, q: set, qq: set, min_overlap: float, qa_overlap: float) -> bool:
+        """q = key words of your question; qq = the same with who/what/you kept (for Q/A)."""
         if f["questions"] is not None:
-            return any(fq and len(q & fq) / len(fq) >= qa_overlap and len(q & fq) / len(q) >= min_overlap
-                       for fq in f["questions"])
+            # Your question must contain (nearly) all words of one of the entry's questions,
+            # and at least half of your meaningful words (not who/what/you...) must be in it,
+            # so "who built you" doesn't match "who are you".
+            return bool(qq) and any(fq and len(qq & fq) / len(fq) >= qa_overlap and
+                                    (not q or len(q & fq) / len(q) >= 0.5) for fq in f["questions"])
+        if not q or not q & f["tokens"].keys():
+            return False
         return len(q & f["tokens"].keys()) / len(q) >= min_overlap
+
+    @staticmethod
+    def _fit(f: dict, qq: set) -> float:
+        """Q/A entries: how exactly your question matches its best question (1.0 = same
+        words). Plain facts: 0."""
+        if f["questions"] is None or not qq:
+            return 0.0
+        return round(max((2 * len(qq & fq) / (len(qq) + len(fq)) for fq in f["questions"] if fq),
+                         default=0.0), 3)
+
+    @staticmethod
+    def _matched(f: dict, q: set, qq: set) -> list[str]:
+        return sorted((qq if f["questions"] is not None else q) & f["tokens"].keys())
 
     def search(self, query: str, top_k: int = 3, min_overlap: float = 0.6,
                qa_overlap: float = 0.8) -> list[dict]:
@@ -217,7 +271,8 @@ class KnowledgeBase:
         it is supplied only for that question, not for anything that mentions a wall."""
         self.reload()
         q = set(tokenize(query))
-        if not q:
+        qq = qa_tokenize(query)
+        if not q and not qq:
             return []
         with self._lock:
             if self.vectors and self.vectors.dim and not self._vec_error:
@@ -231,31 +286,33 @@ class KnowledgeBase:
                         need = self.qa_similarity if f["questions"] is not None else self.fact_similarity
                         if sim < need:
                             continue
-                        if self.keyword_check and not self._keyword_ok(f, q, min_overlap, qa_overlap):
+                        if self.keyword_check and not self._keyword_ok(f, q, qq, min_overlap, qa_overlap):
                             continue
                         best[i] = max(best.get(i, 0.0), sim)
                     results = [{"text": self.facts[i]["text"], "file": self.facts[i]["file"],
                                 "answer": self.facts[i]["answer"],
-                                "score": round(sim, 3), "matched": sorted(q & self.facts[i]["tokens"].keys()),
-                                "mode": "vector"} for i, sim in best.items()]
-                    results.sort(key=lambda r: -r["score"])
+                                "score": round(sim, 3), "matched": self._matched(self.facts[i], q, qq),
+                                "fit": self._fit(self.facts[i], qq), "mode": "vector"}
+                               for i, sim in best.items()]
+                    # Q/A entries first, the one whose question matches your words most exactly
+                    results.sort(key=lambda r: (-r["fit"], -r["score"]))
                     return results[:top_k]
                 except Exception as exc:
                     log.warning("Vector search failed (%s); using key words", exc)
             k1, b = 1.5, 0.75
             results = []
             for f in self.facts:
-                if not self._keyword_ok(f, q, min_overlap, qa_overlap):
+                if not self._keyword_ok(f, q, qq, min_overlap, qa_overlap):
                     continue
                 tf = f["tokens"]
-                matched = q & tf.keys()
+                matched = (qq if f["questions"] is not None else q) & tf.keys()
                 dl = sum(tf.values())
                 score = sum(self.idf.get(t, 0) * tf[t] * (k1 + 1) /
                             (tf[t] + k1 * (1 - b + b * dl / self.avg_len)) for t in matched)
                 results.append({"text": f["text"], "file": f["file"], "answer": f["answer"],
-                                "score": round(score, 2),
+                                "score": round(score, 2), "fit": self._fit(f, qq),
                                 "matched": sorted(matched), "mode": "keyword"})
-        results.sort(key=lambda r: -r["score"])
+        results.sort(key=lambda r: (-r["fit"], -r["score"]))
         return results[:top_k]
 
     def add(self, text: str) -> None:
